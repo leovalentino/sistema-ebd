@@ -140,6 +140,7 @@ async function entrarComGoogle() {
 
 function atualizarCabecalhoUsuario() {
     if (!usuarioAtual || document.getElementById('app-user-area')) return;
+    montarMenuPrincipal(); // O login pode terminar antes do DOMContentLoaded
     if (usuarioAtual.role !== 'admin') {
         document.querySelectorAll('a[href="dashboard.html"],a[href="cadastro.html"],a[href="financeiro.html"],a[href="revistas.html"],a[href="frequencia.html"],a[href="relatorio_medias.html"]')
             .forEach(link => link.closest('li')?.remove() || link.remove());
@@ -212,6 +213,13 @@ function injetarEstilosComuns() {
 
         .app-nav-links li,
         .app-nav-links a[role="button"] { margin: 0; }
+
+        @media (min-width: 769px) {
+            .app-nav-brand strong { white-space: nowrap; }
+            .app-nav-links li { padding: 0; }
+            .app-nav-links a[role="button"],
+            #app-user-area button { padding: .35rem .75rem; font-size: .9rem; }
+        }
 
         .app-nav-links a[role="button"] { white-space: nowrap; }
 
@@ -388,7 +396,65 @@ function toggleMobileMenu(botao) {
     }
 }
 
+// Menu principal único para todas as páginas. Links de admin são removidos para professores
+// em atualizarCabecalhoUsuario().
+const MENU_PRINCIPAL = [
+    ['index.html', 'Chamada'],
+    ['dashboard.html', 'Dashboard'],
+    ['cadastro.html', 'Secretaria'],
+    ['frequencia.html', 'Frequência'],
+    ['relatorio_medias.html', 'Médias'],
+    ['financeiro.html', 'Financeiro'],
+    ['revistas.html', 'Revistas'],
+];
+const TITULOS_MENU = {
+    'index.html': 'EBD Digital',
+    'dashboard.html': 'Dashboard EBD',
+    'cadastro.html': 'Secretaria EBD',
+    'frequencia.html': 'Ranking de Frequência',
+    'relatorio_medias.html': 'Relatório de Médias',
+    'financeiro.html': 'Financeiro EBD',
+    'revistas.html': 'Revistas · EBD',
+};
+
+function montarMenuPrincipal() {
+    const pagina = location.pathname.split('/').pop() || 'index.html';
+    if (pagina === 'login.html') return;
+    let nav = document.querySelector('nav.app-nav');
+    if (nav?.dataset.menuPrincipal) return; // Já montado
+    if (!document.body) return;
+    const titulo = nav?.querySelector('.app-nav-brand strong')?.textContent?.trim() || TITULOS_MENU[pagina] || 'EBD';
+    if (!nav) {
+        nav = document.createElement('nav');
+        nav.className = 'app-nav';
+        (document.querySelector('main.container, .container, main') || document.body).prepend(nav);
+    }
+    nav.innerHTML = `
+        <div class="app-nav-bar">
+            <ul class="app-nav-brand"><li><strong></strong></li></ul>
+            <button type="button" class="app-nav-toggle" aria-expanded="false" onclick="toggleMobileMenu(this)">
+                <span aria-hidden="true">☰</span><span>Menu</span>
+            </button>
+        </div>
+        <ul class="app-nav-links"></ul>`;
+    nav.dataset.menuPrincipal = '1';
+    nav.querySelector('.app-nav-brand strong').textContent = titulo;
+    const lista = nav.querySelector('.app-nav-links');
+    MENU_PRINCIPAL.forEach(([href, rotulo]) => {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = href;
+        a.setAttribute('role', 'button');
+        a.textContent = rotulo;
+        if (href === pagina) a.setAttribute('aria-current', 'page');
+        else a.className = 'outline';
+        li.appendChild(a);
+        lista.appendChild(li);
+    });
+}
+
 function inicializarMenuMobile() {
+    montarMenuPrincipal();
     const menus = document.querySelectorAll('.app-nav');
     if (!menus.length || document.querySelector('.app-nav-backdrop')) return;
 
@@ -435,4 +501,18 @@ if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', inicializarMenuMobile, { once: true });
 } else {
     inicializarMenuMobile();
+}
+
+// Ordem padrão das turmas (a mesma do dashboard), usada em todos os dropdowns.
+const ORDEM_PADRAO_TURMAS = ['adultos', 'discipulados', 'jovens', 'juvenis', 'primarios', 'maternal'];
+
+function pesoTurma(nomeTurma) {
+    const nome = String(nomeTurma || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const indice = ORDEM_PADRAO_TURMAS.findIndex(chave => nome.includes(chave));
+    return indice === -1 ? 99 : indice + 1; // Outras turmas (visitantes, novos convertidos) ao final
+}
+
+function ordenarTurmas(turmas) {
+    return [...turmas].sort((a, b) =>
+        pesoTurma(a.nome) - pesoTurma(b.nome) || String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
 }

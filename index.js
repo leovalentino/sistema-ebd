@@ -439,6 +439,46 @@ app.put('/alunos/:id', ...adminOnly, async (req, res) => {
   }
 });
 
+// Rota: Transferir aluno de turma
+// Muda só a turma atual. Chamadas e revistas anteriores guardam a turma da época e não mudam.
+app.post('/alunos/:id/transferir', ...adminOnly, async (req, res) => {
+  try {
+    const destino = req.body?.turma_id;
+    if (typeof destino !== 'string' || !destino || destino.includes('/')) {
+      return res.status(400).json({ erro: 'Turma de destino inválida' });
+    }
+    const alunoRef = db.collection('alunos').doc(req.params.id);
+    const resultado = await db.runTransaction(async (tx) => {
+      const aluno = await tx.get(alunoRef);
+      if (!aluno.exists) return { status: 404, erro: 'Aluno não encontrado' };
+      const origem = aluno.get('turma_id') || null;
+      if (origem === destino) return { status: 409, erro: 'O aluno já está nesta turma' };
+      const [turmaDestino, turmaOrigem] = await Promise.all([
+        tx.get(db.collection('turmas').doc(destino)),
+        origem && !origem.includes('/') ? tx.get(db.collection('turmas').doc(origem)) : null,
+      ]);
+      if (!turmaDestino.exists) return { status: 404, erro: 'Turma de destino não encontrada' };
+      const registro = {
+        de: origem,
+        de_nome: turmaOrigem?.exists ? turmaOrigem.get('nome') : null,
+        para: destino,
+        para_nome: turmaDestino.get('nome'),
+        em: new Date().toISOString(),
+        uid: req.user?.uid || null,
+      };
+      tx.update(alunoRef, {
+        turma_id: destino,
+        transferencias: admin.firestore.FieldValue.arrayUnion(registro),
+      });
+      return { status: 200, registro };
+    });
+    if (resultado.erro) return res.status(resultado.status).json({ erro: resultado.erro });
+    res.json({ sucesso: true, transferencia: resultado.registro });
+  } catch (erro) {
+    res.status(500).json({ erro: erro.message });
+  }
+});
+
 // Rota: Excluir Relatório (Para corrigir chamadas erradas)
 app.delete('/relatorios/:id', ...adminOnly, async (req, res) => {
   try {
