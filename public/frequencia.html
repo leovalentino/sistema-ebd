@@ -250,7 +250,7 @@
   </section>
 </main>
 
-<script src="common.js?v=2.0"></script>
+<script src="common.js?v=2.3"></script>
 
 <script>
   verificarAcesso();
@@ -298,7 +298,7 @@
       const turmas = await res.json();
 
       const select = document.getElementById('filtro-turma');
-      turmas.forEach(turma => {
+      ordenarTurmas(turmas).forEach(turma => {
         const option = document.createElement('option');
         option.value = turma.id;
         option.textContent = turma.nome;

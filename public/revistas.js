@@ -140,7 +140,7 @@ async function carregar() {
       api('/revistas?periodo=' + encodeURIComponent(p)),
       api('/turmas'),
     ]);
-    turmas.sort((a, b) => a.nome.localeCompare(b.nome));
+    turmas = ordenarTurmas(turmas);
     if (aba === 1 && !classe()) turma = turmas[0]?.id || '';
     alunos =
       aba === 1 && turma

@@ -182,7 +182,7 @@
     <div id="status-area"></div>
   </main>
 
-  <script src="common.js?v=2.1"></script>
+  <script src="common.js?v=2.3"></script>
   <script>
     verificarAcessoUsr();
     // Variáveis Globais
@@ -218,7 +218,7 @@
         const select = document.getElementById('select-turmas');
 
         select.innerHTML = '<option value="" disabled selected>Escolha uma turma</option>';
-        turmas.forEach(turma => {
+        ordenarTurmas(turmas).forEach(turma => {
           select.innerHTML += `<option value="${turma.id}">${turma.nome}</option>`;
         });
       } catch (erro) {
@@ -287,9 +287,9 @@
       header.className = 'grid-chamada grid-chamada-header-sticky';
       header.innerHTML = `
           <div></div>
+          <div class="col-center header-label">Pres.</div>
           <div class="col-center header-label">Bíblia</div>
           <div class="col-center header-label">Revista</div>
-          <div class="col-center header-label">Pres.</div>
           <div class="col-center header-label" title="Falta Justificada" style="cursor:help;">Justif. <span style="font-size:0.7rem; color:#1565c0;">️</span></div>
       `;
       lista.appendChild(header);
@@ -316,15 +316,15 @@
             <div style="font-weight:bold;">${aluno.nome}</div>
 
             <div class="col-center">
-                <input type="checkbox" id="${idBiblia}" ${aluno.trouxe_biblia ? 'checked' : ''}>
-            </div>
-
-            <div class="col-center">
-                <input type="checkbox" id="${idRevista}" ${aluno.trouxe_revista ? 'checked' : ''}>
-            </div>
-
-            <div class="col-center">
                 <input type="checkbox" id="${idPresenca}" ${aluno.presente ? 'checked' : ''} onchange="toggleJustificativa('${aluno.id}')">
+            </div>
+
+            <div class="col-center">
+                <input type="checkbox" id="${idBiblia}" ${aluno.trouxe_biblia ? 'checked' : ''} onchange="marcarPresencaAutomatica('${aluno.id}', this)">
+            </div>
+
+            <div class="col-center">
+                <input type="checkbox" id="${idRevista}" ${aluno.trouxe_revista ? 'checked' : ''} onchange="marcarPresencaAutomatica('${aluno.id}', this)">
             </div>
 
             <div class="col-center">
@@ -333,6 +333,16 @@
         `;
         lista.appendChild(linha);
       });
+    }
+
+    // Quem trouxe Bíblia ou Revista está presente: marca a presença automaticamente.
+    function marcarPresencaAutomatica(alunoId, checkbox) {
+      if (!checkbox.checked) return;
+      const elPresenca = document.getElementById(`presenca-${alunoId}`);
+      if (elPresenca && !elPresenca.checked) {
+        elPresenca.checked = true;
+        toggleJustificativa(alunoId);
+      }
     }
 
     // Função para habilitar/desabilitar checkbox de justificativa

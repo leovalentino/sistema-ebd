@@ -405,19 +405,10 @@
 
 </main>
 
-<script src="common.js?v=2.0"></script>
+<script src="common.js?v=2.3"></script>
 
 <script>
   verificarAcesso();
-
-  const ORDEM_TURMAS = {
-    'adultos': 1,
-    'discipulados': 2,
-    'jovens': 3,
-    'juvenis': 4,
-    'primarios': 5,
-    'maternal': 6
-  };
 
   const MESES_LABEL = [
     'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -787,28 +778,8 @@
     cabecalhoAtivo.floating.style.width = `${Math.min(rect.width, maxWidth)}px`;
   }
 
-  // Função Auxiliar: Remove acentos e deixa minúsculo
-  // Ex: "Primários" -> "primarios"
-  function limparTexto(texto) {
-    if (!texto) return "";
-    return texto
-            .toLowerCase()
-            .normalize("NFD") // Separa letras dos acentos
-            .replace(/[\u0300-\u036f]/g, ""); // Remove os acentos via Regex
-  }
-
   function obterPesoTurma(nomeTurma) {
-    // Limpa a entrada (que vem do banco com acento)
-    const nomeLimpo = limparTexto(nomeTurma);
-
-    // Compara com as chaves limpas do HashMap
-    for (const [chave, peso] of Object.entries(ORDEM_TURMAS)) {
-      if (nomeLimpo.includes(chave)) {
-        return peso;
-      }
-    }
-
-    return 99; // Default (Novos convertidos, Visitantes, etc)
+    return pesoTurma(nomeTurma); // Ordem compartilhada em common.js
   }
 
   function formatarMoeda(valor) {

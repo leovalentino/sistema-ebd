@@ -57,23 +57,40 @@
       </form>
     </section>
 
+    <dialog id="dialogo-transferencia">
+      <article>
+        <h3>Transferir aluno</h3>
+        <p id="transferencia-info"></p>
+        <label for="transferencia-destino">Nova turma</label>
+        <select id="transferencia-destino"></select>
+        <small>As chamadas e revistas anteriores continuam registradas na turma da época.</small>
+        <footer>
+          <button type="button" class="secondary" onclick="fecharTransferencia()">Cancelar</button>
+          <button type="button" id="btn-confirmar-transferencia" onclick="confirmarTransferencia()">Transferir</button>
+        </footer>
+      </article>
+    </dialog>
   </main>
 
-  <script src="common.js?v=2.0"></script>
+  <script src="common.js?v=2.3"></script>
 
   <script>
     // Inicia a verificação ao abrir a página
     verificarAcesso();
+
+    let turmasCadastro = [];
+    let alunoEmTransferencia = null;
 
     // 1. Carregar Turmas para o Select
     async function carregarTurmas() {
       try {
         const res = await apiFetch(`${API_URL}/turmas`);
         const turmas = await res.json();
+        turmasCadastro = ordenarTurmas(turmas);
         const select = document.getElementById('select-turmas');
         
         select.innerHTML = '<option value="" disabled selected>Selecione uma turma...</option>';
-        turmas.forEach(t => {
+        ordenarTurmas(turmas).forEach(t => {
           select.innerHTML += `<option value="${t.id}">${t.nome}</option>`;
         });
         document.getElementById('select-turmas').addEventListener('change', listarAlunosParaEdicao);
@@ -150,6 +167,14 @@
       }
     }
 
+    // Situação exibida na lista de edição: 'ativos', 'inativos' ou 'todos'.
+    let filtroSituacao = 'ativos';
+
+    function mudarFiltroSituacao(valor) {
+      filtroSituacao = valor;
+      listarAlunosParaEdicao();
+    }
+
     async function listarAlunosParaEdicao() {
       const turmaId = document.getElementById('select-turmas').value;
       if (!turmaId) return;
@@ -167,12 +192,26 @@
       const res = await apiFetch(`${API_URL}/turmas/${turmaId}/alunos`);
       const alunos = await res.json();
 
-      areaLista.innerHTML = '<h4>✏️ Toque para editar</h4>';
-      
-      if (alunos.length === 0) areaLista.innerHTML += '<p>Sem alunos.</p>';
+      const inativos = alunos.filter(a => a.ativo === false).length;
+      const ativos = alunos.length - inativos;
+      areaLista.innerHTML = `
+        <h4>✏️ Toque para editar</h4>
+        <label for="filtro-situacao">Mostrar</label>
+        <select id="filtro-situacao" onchange="mudarFiltroSituacao(this.value)">
+          <option value="ativos">Ativos (${ativos})</option>
+          <option value="inativos">Inativos (${inativos})</option>
+          <option value="todos">Todos (${alunos.length})</option>
+        </select>`;
+      document.getElementById('filtro-situacao').value = filtroSituacao;
 
-      alunos.sort((a, b) => a.nome.localeCompare(b.nome)).forEach(aluno => {
-       if (aluno.ativo === false) return; 
+      const visiveis = alunos.filter(a =>
+        filtroSituacao === 'todos' || (filtroSituacao === 'inativos') === (a.ativo === false));
+      if (visiveis.length === 0) {
+        areaLista.innerHTML += `<p>${filtroSituacao === 'inativos' ? 'Nenhum aluno inativo nesta turma.' : 'Sem alunos.'}</p>`;
+      }
+
+      visiveis.sort((a, b) => a.nome.localeCompare(b.nome)).forEach(aluno => {
+        const inativo = aluno.ativo === false;
 
         const linha = document.createElement('div');
         linha.style.padding = "15px";
@@ -185,7 +224,25 @@
         const divNome = document.createElement('div');
         divNome.style.flex = "1";
         divNome.style.cursor = "pointer";
-        divNome.innerHTML = `<strong>${aluno.nome}</strong>`;
+        divNome.innerHTML = '<strong></strong>';
+        divNome.firstChild.textContent = aluno.nome;
+        const ultimaTransferencia = Array.isArray(aluno.transferencias) && aluno.transferencias.length
+          ? [...aluno.transferencias].sort((a, b) => String(a.em).localeCompare(String(b.em))).pop()
+          : null;
+        if (ultimaTransferencia) {
+          const info = document.createElement('small');
+          info.style.display = 'block';
+          info.style.color = '#666';
+          const quando = ultimaTransferencia.em ? new Date(ultimaTransferencia.em).toLocaleDateString('pt-BR') : '';
+          info.textContent = `Transferido de ${ultimaTransferencia.de_nome || 'outra turma'} em ${quando}`;
+          divNome.appendChild(info);
+        }
+        if (inativo) {
+          divNome.style.opacity = '0.6';
+          const tag = document.createElement('small');
+          tag.textContent = ' (inativo)';
+          divNome.appendChild(tag);
+        }
         divNome.onclick = () => editarCampo(aluno.id, 'nome', aluno.nome, 'text');
 
         // Coluna 2: Ações (Data + Excluir)
@@ -218,8 +275,28 @@
             }
         };
 
+        // Inativo: botão Reativar no lugar do Desativar
+        const btnReativar = document.createElement('button');
+        btnReativar.type = 'button';
+        btnReativar.className = 'outline';
+        btnReativar.textContent = 'Reativar';
+        btnReativar.style.cssText = 'padding: 4px 10px; font-size: 0.85rem; width: auto; margin: 0;';
+        btnReativar.onclick = async () => {
+            if (confirm(`Deseja reativar ${aluno.nome}? O aluno volta para a lista de chamada.`)) {
+                await reativarAluno(aluno.id);
+            }
+        };
+
+        const btnTransferir = document.createElement('button');
+        btnTransferir.type = 'button';
+        btnTransferir.className = 'outline secondary';
+        btnTransferir.textContent = 'Transferir';
+        btnTransferir.style.cssText = 'padding: 4px 10px; font-size: 0.85rem; width: auto; margin: 0;';
+        btnTransferir.onclick = () => abrirTransferencia(aluno);
+
         divAcoes.appendChild(spanData);
-        divAcoes.appendChild(btnExcluir);
+        divAcoes.appendChild(btnTransferir);
+        divAcoes.appendChild(inativo ? btnReativar : btnExcluir);
 
         linha.appendChild(divNome);
         linha.appendChild(divAcoes);
@@ -276,6 +353,66 @@
         listarAlunosParaEdicao(); // Atualiza a lista e o aluno some
       } catch (e) {
         alert("Erro ao desativar aluno.");
+      }
+    }
+
+    function abrirTransferencia(aluno) {
+      const atual = turmasCadastro.find(t => t.id === aluno.turma_id);
+      const destinos = turmasCadastro.filter(t => t.id !== aluno.turma_id);
+      if (!destinos.length) return alert('Não há outra turma cadastrada para transferir.');
+      alunoEmTransferencia = aluno;
+      document.getElementById('transferencia-info').textContent =
+        `${aluno.nome} · turma atual: ${atual ? atual.nome : 'não identificada'}`;
+      const select = document.getElementById('transferencia-destino');
+      select.innerHTML = '<option value="" disabled selected>Escolha a nova turma</option>';
+      destinos.forEach(t => select.add(new Option(t.nome, t.id)));
+      document.getElementById('dialogo-transferencia').showModal();
+    }
+
+    function fecharTransferencia() {
+      alunoEmTransferencia = null;
+      document.getElementById('dialogo-transferencia').close();
+    }
+
+    async function confirmarTransferencia() {
+      const aluno = alunoEmTransferencia;
+      const select = document.getElementById('transferencia-destino');
+      if (!aluno) return;
+      if (!select.value) return alert('Escolha a nova turma.');
+      const destino = select.options[select.selectedIndex].text;
+      if (!confirm(`Transferir ${aluno.nome} para ${destino}?`)) return;
+
+      const botao = document.getElementById('btn-confirmar-transferencia');
+      botao.disabled = true;
+      try {
+        const res = await apiFetch(`${API_URL}/alunos/${aluno.id}/transferir`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ turma_id: select.value })
+        });
+        const corpo = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(corpo.erro || 'HTTP ' + res.status);
+        fecharTransferencia();
+        alert(`✅ ${aluno.nome} transferido para ${destino}.`);
+        listarAlunosParaEdicao();
+      } catch (e) {
+        alert('Erro ao transferir: ' + e.message);
+      } finally {
+        botao.disabled = false;
+      }
+    }
+
+    async function reativarAluno(id) {
+      try {
+        const res = await apiFetch(`${API_URL}/alunos/${id}`, {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ ativo: true })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        listarAlunosParaEdicao();
+      } catch (e) {
+        alert("Erro ao reativar aluno.");
       }
     }
 
