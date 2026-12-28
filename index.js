@@ -108,6 +108,25 @@ app.get('/turmas/:turmaId/alunos', ...authenticated, async (req, res) => {
 });
 
 // Rota 5: PAINEL FINANCEIRO (Agrupado por TRIMESTRE)
+// --- CATEGORIAS FINANCEIRAS ---
+// Lista fixa. Lançamentos manuais guardam a escolha em categoria_financeira.
+// Lançamentos do módulo de revistas recebem a categoria por derivação, sem gravação.
+const CATEGORIAS_FINANCEIRAS = ['Itens para café da manhã', 'Recebimento de revistas', 'Compra de revistas'];
+const CATEGORIA_POR_MOVIMENTO_REVISTAS = {
+  Recebimento: 'Recebimento de revistas',
+  Estorno: 'Recebimento de revistas',
+  Reembolso: 'Recebimento de revistas',
+  Compra: 'Compra de revistas',
+  'Estorno de desembolso': 'Compra de revistas',
+  'Correção de compra': 'Compra de revistas',
+};
+function categoriaFinanceira(lancamento) {
+  if (lancamento.origem === 'revistas') return CATEGORIA_POR_MOVIMENTO_REVISTAS[lancamento.categoria] || null;
+  return CATEGORIAS_FINANCEIRAS.includes(lancamento.categoria_financeira) ? lancamento.categoria_financeira : null;
+}
+
+app.get('/financeiro/categorias', ...adminOnly, (req, res) => res.json({ categorias: CATEGORIAS_FINANCEIRAS }));
+
 app.get('/financeiro/resumo', ...adminOnly, async (req, res) => {
   try {
     const snapshot = await db.collection('relatorios_aula')
@@ -191,7 +210,51 @@ app.get('/financeiro/resumo', ...adminOnly, async (req, res) => {
       }
       itemExistente.total = itemExistente.entradas_aulas + itemExistente.entradas_avulsas - itemExistente.saidas;
 
-      listaLancamentos.push({ id: doc.id, ...data, data_formatada: dataJS.toLocaleDateString('pt-BR') });
+      listaLancamentos.push({ id: doc.id, ...data, categoria_financeira: categoriaFinanceira(data), data_formatada: dataJS.toLocaleDateString('pt-BR') });
+    });
+
+    // --- SALDO TRANSPORTADO ENTRE TRIMESTRES (a partir de Jan-Mar/2027) ---
+    // Só cálculo de exibição: nenhum lançamento é gravado.
+    // O saldo inicial de 2027-1 é o resultado de Out-Dez/2026, que já inclui o
+    // saldo remanescente lançado manualmente até 2026.
+    const ordemTri = { 'Jan-Mar': 1, 'Abr-Jun': 2, 'Jul-Set': 3, 'Out-Dez': 4 };
+    const indice = chave => { const [n, a] = chave.split('/'); return Number(a) * 4 + ordemTri[n] - 1; };
+    const chaveDe = idx => `${nomesTrimestres[(idx % 4) + 1]}/${Math.floor(idx / 4)}`;
+    const centavosDe = v => Math.round(v * 100);
+    const INICIO_TRANSPORTE = indice('Jan-Mar/2027');
+
+    const hoje = new Date();
+    const idxAtual = hoje.getFullYear() * 4 + Math.floor(hoje.getMonth() / 3);
+    const idxMax = Math.max(idxAtual, ...relatorioFinal.map(r => indice(r.periodo)));
+
+    // Trimestres sem movimento também recebem o saldo transportado.
+    for (let idx = INICIO_TRANSPORTE; idx <= idxMax; idx++) {
+      const chave = chaveDe(idx);
+      if (!relatorioFinal.some(r => r.periodo === chave)) {
+        relatorioFinal.push({ periodo: chave, entradas_aulas: 0, entradas_avulsas: 0, saidas: 0, total: 0 });
+      }
+    }
+
+    const porIndice = {};
+    relatorioFinal.forEach(r => { porIndice[indice(r.periodo)] = r; });
+    let saldoCentavos = centavosDe(porIndice[INICIO_TRANSPORTE - 1]?.total || 0);
+    for (let idx = INICIO_TRANSPORTE; idx <= idxMax; idx++) {
+      const r = porIndice[idx];
+      r.saldo_anterior = saldoCentavos / 100;
+      saldoCentavos += centavosDe(r.total);
+      r.saldo_final = saldoCentavos / 100;
+    }
+
+    // Lançamento manual de saldo anterior a partir de 2027 duplicaria o transporte automático.
+    const padraoSaldoManual = /saldo\s+(remanescente|anterior|transportado)|remanescente/i;
+    listaLancamentos.forEach(l => {
+      if (l.origem || l.estorno || l.tipo !== 'entrada' || !padraoSaldoManual.test(l.descricao || '')) return;
+      const dataJS = l.data.toDate();
+      const idx = dataJS.getFullYear() * 4 + Math.floor(dataJS.getMonth() / 3);
+      if (idx < INICIO_TRANSPORTE) return;
+      l.possivel_saldo_duplicado = true;
+      const r = porIndice[idx];
+      if (r) r.saldo_manual_duplicado = (r.saldo_manual_duplicado || 0) + 1;
     });
 
     // Recebimentos, estornos e reembolsos de revistas apontam para o exemplar (vinculo).
@@ -230,7 +293,10 @@ app.get('/financeiro/resumo', ...adminOnly, async (req, res) => {
 // --- NOVAS ROTAS FINANCEIRAS ---
 app.post('/financeiro/lancamentos', ...adminOnly, async (req, res) => {
   try {
-    const { valor, tipo, descricao, data } = req.body;
+    const { valor, tipo, descricao, data, categoria } = req.body;
+    if (categoria && !CATEGORIAS_FINANCEIRAS.includes(categoria)) {
+      return res.status(400).json({ erro: 'Categoria inválida' });
+    }
     
     // Valor deve ser número positivo (convertido de string no frontend se necessário)
     const valorNum = parseFloat(valor);
@@ -239,6 +305,7 @@ app.post('/financeiro/lancamentos', ...adminOnly, async (req, res) => {
     const dataObj = data ? new Date(data + "T12:00:00") : new Date();
 
     const novoLancamento = {
+      ...(categoria ? { categoria_financeira: categoria } : {}),
       valor: valorNum,
       tipo, // 'entrada' ou 'saida'
       descricao,
@@ -267,6 +334,32 @@ app.delete('/financeiro/lancamentos/:id', ...adminOnly, async (req, res) => {
       return res.status(409).json({ erro: 'Lançamento anulado não pode ser alterado' });
     }
     await ref.delete({ lastUpdateTime: atual.updateTime });
+    res.json({ sucesso: true });
+  } catch (erro) {
+    res.status(500).json({ erro: erro.message });
+  }
+});
+
+// Classifica um lançamento manual. Categoria vazia remove a classificação.
+app.patch('/financeiro/lancamentos/:id/categoria', ...adminOnly, async (req, res) => {
+  try {
+    const categoria = req.body?.categoria || null;
+    if (categoria !== null && !CATEGORIAS_FINANCEIRAS.includes(categoria)) {
+      return res.status(400).json({ erro: 'Categoria inválida' });
+    }
+    const ref = db.collection('lancamentos_financeiros').doc(req.params.id);
+    const atual = await ref.get();
+    if (!atual.exists) return res.status(404).json({ erro: 'Lançamento não encontrado' });
+    if (atual.get('origem') === 'revistas') {
+      return res.status(409).json({ erro: 'A categoria de lançamentos de revistas é automática' });
+    }
+    if (atual.get('estorno')) {
+      return res.status(409).json({ erro: 'Lançamento anulado não pode ser alterado' });
+    }
+    await ref.update(
+      { categoria_financeira: categoria === null ? admin.firestore.FieldValue.delete() : categoria },
+      { lastUpdateTime: atual.updateTime },
+    );
     res.json({ sucesso: true });
   } catch (erro) {
     res.status(500).json({ erro: erro.message });

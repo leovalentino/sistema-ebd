@@ -30,11 +30,21 @@
         .detalhe { display: block; font-size: 0.8em; color: #666666; }
         details.pagadores { margin: 0; }
         details.pagadores summary { cursor: pointer; }
+        #resumo-categorias table { margin-top: 8px; }
+        #resumo-categorias tbody tr { cursor: pointer; }
+        #resumo-categorias tbody tr:hover td { background: rgba(127, 127, 127, 0.08); }
+        #resumo-categorias tr.ativa td { font-weight: bold; background: rgba(16, 149, 193, 0.12); }
+        #resumo-categorias tr.linha-total-categoria { cursor: default; }
+        #resumo-categorias tr.linha-total-categoria td { font-weight: bold; }
+        #resumo-categorias tr.linha-total-categoria.primeira td { border-top: 2px solid #999999; }
+        .btn-mini { padding: 5px 10px; font-size: 0.8em; margin: 0 4px 4px 0; width: auto; display: inline-block; }
+        tr.linha-total-ano td { font-weight: bold; border-top: 2px solid #999999; }
+        tr.linha-ano td { font-weight: bold; font-size: 1.05em; padding-top: 20px; }
         details.pagadores ul { margin: 6px 0 0; padding-left: 18px; font-size: 0.85em; }
         details.pagadores li { list-style: disc; margin-bottom: 2px; }
         .grid-forms {
             display: grid;
-            grid-template-columns: 1fr 1fr 1fr auto;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
             gap: 10px;
             align-items: end;
         }
@@ -93,6 +103,12 @@
                     <label class="label-dark">Data</label>
                     <input type="date" id="input-data" required>
                 </div>
+                <div>
+                    <label class="label-dark">Categoria</label>
+                    <select id="input-categoria">
+                        <option value="">Sem categoria</option>
+                    </select>
+                </div>
                 <button type="submit" style="margin-top: 10px;">Salvar</button>
             </div>
         </form>
@@ -116,6 +132,22 @@
         </label>
         <p id="aviso-exibicao" style="margin: 8px 0 0; font-size: 0.9em;"></p>
     </div>
+    <div id="resumo-categorias" style="overflow-x: auto; margin-bottom: 12px;"></div>
+    <p id="aviso-categoria" style="font-size: 0.9em; display: none;"></p>
+
+    <dialog id="dialogo-categoria">
+        <article>
+            <h3>Categoria do lançamento</h3>
+            <p id="dialogo-categoria-descricao"></p>
+            <select id="dialogo-categoria-select">
+                <option value="">Sem categoria</option>
+            </select>
+            <footer>
+                <button class="secondary" onclick="fecharDialogoCategoria()">Cancelar</button>
+                <button onclick="salvarCategoria()">Salvar</button>
+            </footer>
+        </article>
+    </dialog>
     <div style="overflow-x: auto; margin-bottom: 40px;">
     <table style="margin-bottom: 0;">
         <thead>
@@ -134,21 +166,31 @@
     </div>
 
     <h3>Histórico por Trimestre</h3>
+    <p style="font-size: 0.9em;">A partir de Jan-Mar/2027, o saldo final de cada trimestre passa automaticamente para o seguinte. O saldo inicial de Jan-Mar/2027 é o resultado de Out-Dez/2026. Até 2026 o saldo é do próprio trimestre.</p>
+    <div style="margin-bottom: 12px;">
+        <label for="filtro-ano" style="margin-right: 8px;">Ano:</label>
+        <select id="filtro-ano" style="width: auto; display: inline-block;" onchange="renderHistorico()"></select>
+    </div>
+    <p id="aviso-saldo-manual" class="saida" style="font-size: 0.9em; display: none;"></p>
+    <div style="overflow-x: auto;">
     <table>
         <thead>
         <tr>
             <th>Trimestre/Ano</th>
+            <th>Saldo Anterior</th>
             <th>Ofertas Aulas</th>
             <th>Entradas Avulsas</th>
             <th>Total Entradas</th>
             <th>Saídas</th>
+            <th>Resultado</th>
             <th>Saldo Final</th>
         </tr>
         </thead>
         <tbody id="tabela-meses">
-        <tr><td colspan="4">Carregando dados...</td></tr>
+        <tr><td colspan="8">Carregando dados...</td></tr>
         </tbody>
     </table>
+    </div>
 </div>
 
 <script src="common.js?v=2.0"></script>
@@ -264,10 +306,133 @@
         const resumo = document.createElement('span');
         resumo.className = 'detalhe';
         resumo.textContent = Object.entries(porForma).map(([f, v]) => `${f}: ${moeda(v / 100)}`).join(' · ');
+        const cat = document.createElement('span');
+        cat.className = 'detalhe';
+        cat.textContent = 'Categoria: Recebimento de revistas (automática)';
         details.append(summary, ul);
         details.title = textos.join('\n');
-        tr.cells[1].append(details, resumo);
+        tr.cells[1].append(details, resumo, cat);
         return tr;
+    }
+
+    let categorias = [];
+    let filtroCategoria = null; // null = todas; '' = sem categoria
+    let lancamentoEmEdicao = null;
+    const nomeCategoria = c => c || 'Sem categoria';
+
+    async function carregarCategorias() {
+        try {
+            const res = await apiFetch(`${API_URL}/financeiro/categorias`);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            categorias = (await res.json()).categorias || [];
+        } catch (e) {
+            console.error('Categorias indisponíveis:', e);
+            categorias = [];
+        }
+        ['input-categoria', 'dialogo-categoria-select'].forEach(id => {
+            const sel = document.getElementById(id);
+            sel.length = 1;
+            categorias.forEach(c => sel.add(new Option(c, c)));
+        });
+    }
+
+    function filtrarCategoria(c) {
+        filtroCategoria = filtroCategoria === c ? null : c;
+        renderLancamentos();
+    }
+
+    // Valor do trimestre por categoria e tipo (anulados ficam de fora).
+    // Uma categoria com entradas e saídas (ex.: recebimentos e estornos) aparece em duas linhas.
+    function renderResumoCategorias(doTrimestre) {
+        const div = document.getElementById('resumo-categorias');
+        div.innerHTML = '';
+        const validos = doTrimestre.filter(i => !i.estorno);
+        if (!validos.length) return;
+        const grupos = {};
+        validos.forEach(i => {
+            const c = i.categoria_financeira || '';
+            const g = grupos[c] || (grupos[c] = { entrada: 0, saida: 0, temEntrada: false, temSaida: false });
+            const tipo = i.tipo === 'entrada' ? 'entrada' : 'saida';
+            g[tipo] += centavos(i);
+            g[tipo === 'entrada' ? 'temEntrada' : 'temSaida'] = true;
+        });
+        const ordem = [...categorias.filter(c => grupos[c]), ...Object.keys(grupos).filter(c => c && !categorias.includes(c))];
+        if (grupos['']) ordem.push('');
+
+        const titulo = document.createElement('h4');
+        titulo.textContent = 'Resumo por categoria';
+        titulo.style.margin = '0';
+        const table = document.createElement('table');
+        table.innerHTML = '<thead><tr><th>Categoria</th><th>Tipo</th><th>Valor</th></tr></thead><tbody></tbody>';
+        const tbody = table.tBodies[0];
+        ordem.forEach(c => {
+            const g = grupos[c];
+            [['entrada', g.temEntrada], ['saida', g.temSaida]].forEach(([tipo, tem]) => {
+                if (!tem) return;
+                const tr = document.createElement('tr');
+                if (filtroCategoria === c) tr.className = 'ativa';
+                tr.title = 'Toque para mostrar só esta categoria na tabela';
+                tr.innerHTML = `<td></td>
+                    <td class="${tipo}">${tipo === 'entrada' ? 'ENTRADA' : 'SAÍDA'}</td>
+                    <td class="${tipo}">${moeda(g[tipo] / 100)}</td>`;
+                tr.cells[0].textContent = nomeCategoria(c);
+                tr.onclick = () => filtrarCategoria(c);
+                tbody.appendChild(tr);
+            });
+        });
+
+        // Totais do trimestre: entradas, saídas e saldo.
+        const totalEntradas = ordem.reduce((t, c) => t + grupos[c].entrada, 0);
+        const totalSaidas = ordem.reduce((t, c) => t + grupos[c].saida, 0);
+        const saldo = totalEntradas - totalSaidas;
+        [
+            ['Total de entradas', '<td class="entrada">ENTRADA</td>', 'entrada', totalEntradas, true],
+            ['Total de saídas', '<td class="saida">SAÍDA</td>', 'saida', totalSaidas, false],
+            ['Saldo', '<td></td>', '', saldo, false],
+        ].forEach(([rotulo, tipoTd, classe, valor, primeira]) => {
+            const tr = document.createElement('tr');
+            tr.className = 'linha-total-categoria' + (primeira ? ' primeira' : '');
+            const cor = rotulo === 'Saldo' ? ` style="color: ${corValor(valor)};"` : '';
+            tr.innerHTML = `<td>${rotulo}</td>${tipoTd}<td class="${classe}"${cor}>${moeda(valor / 100)}</td>`;
+            tbody.appendChild(tr);
+        });
+        div.append(titulo, table);
+    }
+
+    function abrirDialogoCategoria(id) {
+        const item = todosLancamentos.find(l => l.id === id);
+        if (!item) return;
+        lancamentoEmEdicao = item;
+        document.getElementById('dialogo-categoria-descricao').textContent =
+            `${item.data_formatada} · ${item.descricao} · ${moeda(item.valor)}`;
+        document.getElementById('dialogo-categoria-select').value = item.categoria_financeira || '';
+        document.getElementById('dialogo-categoria').showModal();
+    }
+
+    function fecharDialogoCategoria() {
+        lancamentoEmEdicao = null;
+        document.getElementById('dialogo-categoria').close();
+    }
+
+    async function salvarCategoria() {
+        if (!lancamentoEmEdicao) return;
+        const categoria = document.getElementById('dialogo-categoria-select').value;
+        try {
+            const res = await apiFetch(`${API_URL}/financeiro/lancamentos/${lancamentoEmEdicao.id}/categoria`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ categoria })
+            });
+            if (!res.ok) {
+                const erro = await res.json().catch(() => ({}));
+                alert(erro.erro || 'Erro ao salvar a categoria.');
+                return;
+            }
+            fecharDialogoCategoria();
+            carregarFinanceiro();
+        } catch (e) {
+            alert('Erro na conexão.');
+        }
     }
 
     function renderLancamentos() {
@@ -280,7 +445,19 @@
             if (exibicao === 'correcoes') return classe === 'correcao';
             if (exibicao === 'anulados') return classe === 'anulado';
             return classe !== 'anulado';
-        });
+        }).filter(i => filtroCategoria === null || (i.categoria_financeira || '') === filtroCategoria);
+        renderResumoCategorias(doTrimestre);
+        const avisoCat = document.getElementById('aviso-categoria');
+        avisoCat.style.display = filtroCategoria === null ? 'none' : '';
+        avisoCat.innerHTML = '';
+        if (filtroCategoria !== null) {
+            avisoCat.append(`Mostrando apenas: ${nomeCategoria(filtroCategoria)}. `);
+            const limpar = document.createElement('a');
+            limpar.href = '#';
+            limpar.textContent = 'Mostrar todas as categorias';
+            limpar.onclick = ev => { ev.preventDefault(); filtrarCategoria(null); };
+            avisoCat.appendChild(limpar);
+        }
         const tbody = document.getElementById('tabela-lancamentos');
         tbody.innerHTML = '';
         const isAdmin = true;
@@ -314,11 +491,16 @@
                 <td class="${item.tipo}">${item.tipo.toUpperCase()}</td>
                 <td class="${item.tipo}">${moeda(item.valor)}</td>
                 <td class="col-admin" style="${isAdmin ? '' : 'display:none;'}">
-                    <button class="outline" style="padding: 5px 10px; font-size: 0.8em; margin-right: 4px;" onclick="editarValor('${item.id}', ${item.valor})">Editar valor</button>
-                    <button class="outline contrast" style="padding: 5px 10px; font-size: 0.8em;" onclick="excluirLancamento('${item.id}')">Excluir</button>
+                    <button class="outline btn-mini" onclick="abrirDialogoCategoria('${item.id}')">Categoria</button>
+                    <button class="outline btn-mini" onclick="editarValor('${item.id}', ${item.valor})">Editar valor</button>
+                    <button class="outline contrast btn-mini" onclick="excluirLancamento('${item.id}')">Excluir</button>
                 </td>
             `;
             tr.cells[1].textContent = item.descricao;
+            const cat = document.createElement('span');
+            cat.className = 'detalhe';
+            cat.textContent = 'Categoria: ' + nomeCategoria(item.categoria_financeira) + (item.origem === 'revistas' ? ' (automática)' : '');
+            tr.cells[1].appendChild(cat);
             if (item.origem === 'revistas' && ['Recebimento', 'Estorno', 'Reembolso'].includes(item.categoria)) {
                 const p = document.createElement('span');
                 p.className = 'detalhe';
@@ -326,6 +508,9 @@
                 tr.cells[1].appendChild(p);
             }
 
+            if (item.possivel_saldo_duplicado) {
+                tr.cells[2].appendChild(selo('SALDO EM DOBRO?', 'selo-correcao'));
+            }
             if (classe === 'correcao') {
                 tr.cells[2].appendChild(selo(item.categoria === 'Correção de compra' ? 'CORREÇÃO' : item.categoria === 'Reembolso' ? 'REEMBOLSO' : 'ESTORNO', 'selo-correcao'));
             } else if (classe === 'anulado') {
@@ -355,46 +540,122 @@
         });
     }
 
+    let todoHistorico = [];
+    const triOrdem = { 'Jan-Mar': 1, 'Abr-Jun': 2, 'Jul-Set': 3, 'Out-Dez': 4 };
+    const corValor = v => v >= 0 ? '#2e7d32' : '#c62828';
+    const somaCentavos = (lista, f) => lista.reduce((t, h) => t + Math.round(f(h) * 100), 0) / 100;
+
+    function linhaHistorico(item) {
+        const tr = document.createElement('tr');
+        const transporta = item.saldo_final !== undefined;
+        const saldoFinal = transporta ? item.saldo_final : item.total;
+        tr.innerHTML = `
+            <td>${item.periodo}</td>
+            <td style="color: ${transporta ? corValor(item.saldo_anterior) : 'inherit'};">${transporta ? moeda(item.saldo_anterior) : '—'}</td>
+            <td style="color: #2e7d32;">${moeda(item.entradas_aulas)}</td>
+            <td style="color: #2e7d32;">${moeda(item.entradas_avulsas)}</td>
+            <td style="color: #2e7d32; font-weight:bold;">${moeda(item.entradas_aulas + item.entradas_avulsas)}</td>
+            <td style="color: #c62828;">${moeda(item.saidas)}</td>
+            <td style="color: ${corValor(item.total)};">${moeda(item.total)}</td>
+            <td style="font-weight:bold; color: ${corValor(saldoFinal)};">${moeda(saldoFinal)}</td>
+        `;
+        if (item.saldo_manual_duplicado) {
+            tr.cells[0].appendChild(selo('VERIFICAR', 'selo-correcao'));
+        }
+        return tr;
+    }
+
+    // Total do ano (só de 2027 em diante): somas do ano, saldo anterior do início e saldo final do último trimestre.
+    function linhaTotalAno(ano, itens) {
+        const cronologico = [...itens].sort((a, b) => triOrdem[a.periodo.split('/')[0]] - triOrdem[b.periodo.split('/')[0]]);
+        const primeiro = cronologico[0];
+        const ultimo = cronologico[cronologico.length - 1];
+        const transporta = primeiro.saldo_anterior !== undefined && ultimo.saldo_final !== undefined;
+        const aulas = somaCentavos(itens, h => h.entradas_aulas);
+        const avulsas = somaCentavos(itens, h => h.entradas_avulsas);
+        const saidas = somaCentavos(itens, h => h.saidas);
+        const resultado = somaCentavos(itens, h => h.total);
+        const tr = document.createElement('tr');
+        tr.className = 'linha-total-ano';
+        tr.innerHTML = `
+            <td>Total ${ano}</td>
+            <td>${transporta ? moeda(primeiro.saldo_anterior) : '—'}</td>
+            <td style="color: #2e7d32;">${moeda(aulas)}</td>
+            <td style="color: #2e7d32;">${moeda(avulsas)}</td>
+            <td style="color: #2e7d32;">${moeda(aulas + avulsas)}</td>
+            <td style="color: #c62828;">${moeda(saidas)}</td>
+            <td style="color: ${corValor(resultado)};">${moeda(resultado)}</td>
+            <td style="color: ${transporta ? corValor(ultimo.saldo_final) : 'inherit'};">${transporta ? moeda(ultimo.saldo_final) : '—'}</td>
+        `;
+        return tr;
+    }
+
+    function renderHistorico() {
+        const tbody = document.getElementById('tabela-meses');
+        tbody.innerHTML = '';
+        const ano = document.getElementById('filtro-ano').value;
+        const lista = todoHistorico
+            .filter(h => ano === 'todos' || h.periodo.split('/')[1] === ano)
+            .sort((a, b) => {
+                const [nA, anoA] = a.periodo.split('/');
+                const [nB, anoB] = b.periodo.split('/');
+                if (anoB !== anoA) return parseInt(anoB) - parseInt(anoA);
+                return triOrdem[nB] - triOrdem[nA];
+            });
+        if (lista.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8">Nenhuma oferta registrada.</td></tr>';
+            return;
+        }
+        // Agrupa por ano (lista já em ordem decrescente) e fecha cada ano com seu total.
+        const porAno = {};
+        const ordemAnos = [];
+        lista.forEach(h => {
+            const a = h.periodo.split('/')[1];
+            if (!porAno[a]) { porAno[a] = []; ordemAnos.push(a); }
+            porAno[a].push(h);
+        });
+        ordemAnos.forEach(a => {
+            if (ano === 'todos') {
+                const cab = document.createElement('tr');
+                cab.className = 'linha-ano';
+                cab.innerHTML = `<td colspan="8">${a}</td>`;
+                tbody.appendChild(cab);
+            }
+            porAno[a].forEach(h => tbody.appendChild(linhaHistorico(h)));
+            // Até 2026 o saldo anterior era lançado manualmente como entrada avulsa,
+            // então a soma do ano contaria esse saldo várias vezes. Total só com transporte automático.
+            if (porAno[a].every(h => h.saldo_final !== undefined)) {
+                tbody.appendChild(linhaTotalAno(a, porAno[a]));
+            }
+        });
+    }
+
     async function carregarFinanceiro() {
         try {
             const res = await apiFetch(`${API_URL}/financeiro/resumo`);
             const dados = await res.json();
 
             // Tabela Trimestre
-            const tbodyMeses = document.getElementById('tabela-meses');
-            tbodyMeses.innerHTML = '';
+            todoHistorico = dados.historico;
+            const anos = [...new Set(todoHistorico.map(h => h.periodo.split('/')[1]))].sort((a, b) => b - a);
+            const selAno = document.getElementById('filtro-ano');
+            const anoEscolhido = selAno.value || (anos.includes(String(new Date().getFullYear())) ? String(new Date().getFullYear()) : anos[0]);
+            selAno.innerHTML = '';
+            [...anos, 'todos'].forEach(a => {
+                const opt = document.createElement('option');
+                opt.value = a;
+                opt.textContent = a === 'todos' ? 'Todos os anos' : a;
+                if (a === anoEscolhido) opt.selected = true;
+                selAno.appendChild(opt);
+            });
+            renderHistorico();
 
-            if (dados.historico.length === 0) {
-                tbodyMeses.innerHTML = '<tr><td colspan="6">Nenhuma oferta registrada.</td></tr>';
-            } else {
-                const triOrdem = { 'Jan-Mar': 1, 'Abr-Jun': 2, 'Jul-Set': 3, 'Out-Dez': 4 };
-                dados.historico.sort((a, b) => {
-                    const [nA, anoA] = a.periodo.split('/');
-                    const [nB, anoB] = b.periodo.split('/');
-                    if (anoB !== anoA) return parseInt(anoB) - parseInt(anoA);
-                    return triOrdem[nB] - triOrdem[nA];
-                });
-                dados.historico.forEach(item => {
-                    const tr = document.createElement('tr');
-                    const entradasAulasFmt = item.entradas_aulas.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                    const entradasAvulsasFmt = item.entradas_avulsas.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                    const totalEntradasFmt = (item.entradas_aulas + item.entradas_avulsas).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                    const saidasFmt = item.saidas.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                    const saldoFmt = item.total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-
-                    const corSaldo = item.total >= 0 ? '#2e7d32' : '#c62828';
-
-                    tr.innerHTML = `
-                        <td>${item.periodo}</td>
-                        <td style="color: #2e7d32;">${entradasAulasFmt}</td>
-                        <td style="color: #2e7d32;">${entradasAvulsasFmt}</td>
-                        <td style="color: #2e7d32; font-weight:bold;">${totalEntradasFmt}</td>
-                        <td style="color: #c62828;">${saidasFmt}</td>
-                        <td style="font-weight:bold; color: ${corSaldo};">${saldoFmt}</td>
-                    `;
-                    tbodyMeses.appendChild(tr);
-                });
-            }
+            const duplicados = dados.historico.filter(h => h.saldo_manual_duplicado).map(h => h.periodo);
+            const aviso = document.getElementById('aviso-saldo-manual');
+            aviso.style.display = duplicados.length ? '' : 'none';
+            aviso.textContent = duplicados.length
+                ? `Atenção: há lançamento manual de saldo remanescente/anterior em ${duplicados.join(', ')}. A partir de 2027 o saldo é transportado automaticamente, e esse lançamento soma em dobro. Confira e exclua o lançamento manual, se for o caso.`
+                : '';
 
             // Popula filtro de trimestre com períodos presentes nos lançamentos
             todosLancamentos = dados.lancamentos;
@@ -460,6 +721,7 @@
             valor: document.getElementById('input-valor').value,
             tipo: document.getElementById('input-tipo').value,
             descricao: document.getElementById('input-descricao').value,
+            categoria: document.getElementById('input-categoria').value,
             data: document.getElementById('input-data').value
         };
 
@@ -483,5 +745,5 @@
         }
     });
 
-    carregarFinanceiro();
+    carregarCategorias().then(carregarFinanceiro);
 </script>
