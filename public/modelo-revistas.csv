@@ -1,0 +1,3 @@
+nota;serie;data;periodo;item;codigo;tipo;descricao;turma_sugerida;versao;quantidade;unitario_bruto;desconto_item;total_liquido;repasse;custeio;total_nota;pagamento
+123;1;2026-12-17;2027-1;1;101;revista;Revista Adultos;Adultos;aluno;2;11,99;7,19;16,79;12,00;individual;44,78;pix
+123;1;2026-12-17;2027-1;2;102;apoio;Pasta visual;Primários;;1;39,99;12,00;27,99;0,00;ebd;44,78;pix
