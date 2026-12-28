@@ -118,6 +118,19 @@
         <label for="filtro-trimestre" style="margin-right: 8px;">Trimestre:</label>
         <select id="filtro-trimestre" style="width: auto; display: inline-block; margin-right: 16px;" onchange="renderLancamentos()">
         </select>
+    </div>
+    <div id="resumo-categorias" style="overflow-x: auto; margin-bottom: 8px;"></div>
+    <p style="font-size: 0.9em; margin-bottom: 24px;">
+        Toque em uma categoria para ver os lançamentos.
+        <a href="#" id="link-todos-lancamentos" onclick="event.preventDefault(); filtrarCategoria('*');">Ver todos os lançamentos do trimestre</a>
+    </p>
+
+    <section id="detalhe-lancamentos" style="display: none;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px;">
+        <h4 id="detalhe-titulo" style="margin: 0;"></h4>
+        <a href="#" onclick="event.preventDefault(); filtrarCategoria(null);">Fechar</a>
+    </div>
+    <div style="margin: 12px 0;">
         <label for="filtro-exibicao" style="margin-right: 8px;">Exibir:</label>
         <select id="filtro-exibicao" style="width: auto; display: inline-block;" onchange="renderLancamentos()">
             <option value="movimentos">Movimentos (sem anulados)</option>
@@ -131,8 +144,6 @@
         </label>
         <p id="aviso-exibicao" style="margin: 8px 0 0; font-size: 0.9em;"></p>
     </div>
-    <div id="resumo-categorias" style="overflow-x: auto; margin-bottom: 12px;"></div>
-    <p id="aviso-categoria" style="font-size: 0.9em; display: none;"></p>
 
     <dialog id="dialogo-categoria">
         <article>
@@ -163,6 +174,7 @@
         </tbody>
     </table>
     </div>
+    </section>
 
     <h3>Histórico por Trimestre</h3>
     <p style="font-size: 0.9em;">A partir de Jan-Mar/2027, o saldo final de cada trimestre passa automaticamente para o seguinte. O saldo inicial de Jan-Mar/2027 é o resultado de Out-Dez/2026. Até 2026 o saldo é do próprio trimestre.</p>
@@ -315,7 +327,8 @@
     }
 
     let categorias = [];
-    let filtroCategoria = null; // null = todas; '' = sem categoria
+    // Detalhe dos lançamentos: null = fechado; '*' = todos; '' = sem categoria; ou o nome da categoria.
+    let filtroCategoria = null;
     let lancamentoEmEdicao = null;
     const nomeCategoria = c => c || 'Sem categoria';
 
@@ -444,25 +457,24 @@
             if (exibicao === 'correcoes') return classe === 'correcao';
             if (exibicao === 'anulados') return classe === 'anulado';
             return classe !== 'anulado';
-        }).filter(i => filtroCategoria === null || (i.categoria_financeira || '') === filtroCategoria);
+        }).filter(i => filtroCategoria === '*' || (i.categoria_financeira || '') === filtroCategoria);
         renderResumoCategorias(doTrimestre);
-        const avisoCat = document.getElementById('aviso-categoria');
-        avisoCat.style.display = filtroCategoria === null ? 'none' : '';
-        avisoCat.innerHTML = '';
-        if (filtroCategoria !== null) {
-            avisoCat.append(`Mostrando apenas: ${nomeCategoria(filtroCategoria)}. `);
-            const limpar = document.createElement('a');
-            limpar.href = '#';
-            limpar.textContent = 'Mostrar todas as categorias';
-            limpar.onclick = ev => { ev.preventDefault(); filtrarCategoria(null); };
-            avisoCat.appendChild(limpar);
-        }
+
+        const detalhe = document.getElementById('detalhe-lancamentos');
+        detalhe.style.display = filtroCategoria === null ? 'none' : '';
+        document.getElementById('link-todos-lancamentos').style.display = filtroCategoria === '*' ? 'none' : '';
+        if (filtroCategoria === null) return;
+        document.getElementById('detalhe-titulo').textContent = filtroCategoria === '*'
+            ? 'Todos os lançamentos do trimestre'
+            : 'Lançamentos · ' + nomeCategoria(filtroCategoria);
+
         const tbody = document.getElementById('tabela-lancamentos');
         tbody.innerHTML = '';
         const isAdmin = true;
 
-        const anulados = doTrimestre.filter(i => classificar(i) === 'anulado').length;
-        const correcoes = doTrimestre.filter(i => classificar(i) === 'correcao');
+        const doDetalhe = doTrimestre.filter(i => filtroCategoria === '*' || (i.categoria_financeira || '') === filtroCategoria);
+        const anulados = doDetalhe.filter(i => classificar(i) === 'anulado').length;
+        const correcoes = doDetalhe.filter(i => classificar(i) === 'correcao');
         const partes = [];
         if (correcoes.length) {
             const liquido = correcoes.reduce((s, i) => s + (i.tipo === 'entrada' ? i.valor : -i.valor), 0);
