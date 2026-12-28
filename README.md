@@ -129,3 +129,7 @@ Acesse `http://localhost:3000/login.html`. O arquivo de credenciais de desenvolv
 
 ## 📄 Licença
 Este projeto está sob a licença ISC.
+
+## Revistas trimestrais
+
+Consulte o [guia de operação e testes do piloto](docs/revistas.md).

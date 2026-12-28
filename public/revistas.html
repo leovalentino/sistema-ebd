@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR" class="auth-pendente">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Revistas · EBD</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/@picocss/pico@1.*/css/pico.min.css"
+    />
+    <style>
+      body {
+        padding: 20px;
+      }
+      .card {
+        padding: 20px;
+        border: 1px solid #333;
+        border-radius: 8px;
+        margin-bottom: 20px;
+      }
+      h2 {
+        margin-bottom: 10px;
+        font-size: 1.2rem;
+        border-bottom: 1px solid #444;
+        padding-bottom: 5px;
+      }
+    </style>
+    <style>
+      .auth-pendente body {
+        visibility: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <nav class="app-nav">
+        <div class="app-nav-bar">
+          <ul class="app-nav-brand">
+            <li><strong>Revistas · EBD</strong></li>
+          </ul>
+          <button
+            type="button"
+            class="app-nav-toggle"
+            aria-expanded="false"
+            onclick="toggleMobileMenu(this)"
+          >
+            <span aria-hidden="true">☰</span><span>Menu</span>
+          </button>
+        </div>
+        <ul class="app-nav-links">
+          <li>
+            <a href="index.html" role="button" class="outline">Chamada</a>
+          </li>
+          <li>
+            <a href="dashboard.html" role="button" class="outline">Dashboard</a>
+          </li>
+          <li>
+            <a href="financeiro.html" role="button" class="outline"
+              >Financeiro</a
+            >
+          </li>
+        </ul>
+      </nav>
+      <style>
+        main.container {
+          max-width: 920px;
+          padding-block: 1rem;
+        }
+        #revistas {
+          font-size: 16px;
+        }
+        #revistas :is(button, select, input) {
+          margin: 0;
+          font-size: 1rem;
+          padding: 0.5rem 0.65rem;
+          height: auto;
+        }
+        #revistas button {
+          width: auto;
+          min-height: 44px;
+        }
+        #revistas label {
+          font-size: 0.85rem;
+          margin-bottom: 0.5rem;
+        }
+        .linha {
+          display: flex;
+          gap: 0.45rem;
+          flex-wrap: wrap;
+          align-items: center;
+          margin: 0.6rem 0;
+        }
+        .linha > * {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+        .linha > label {
+          flex: 1 1 120px;
+        }
+        #revistas article {
+          padding: 1rem;
+          margin: 0.75rem 0;
+          overflow-wrap: anywhere;
+        }
+        #revistas summary {
+          line-height: 1.5;
+        }
+        #revistas details {
+          margin: 0.6rem 0 0;
+        }
+        #revistas h2 {
+          border: 0;
+        }
+        #revistas small {
+          display: block;
+          margin: 0.3rem 0;
+        }
+        #revistas dialog article {
+          max-width: min(460px, 94vw);
+          max-height: 90vh;
+          overflow: auto;
+        }
+        #aviso {
+          position: sticky;
+          top: 0;
+          z-index: 4;
+          background: var(--background-color);
+          color: var(--primary);
+        }
+        #abas button {
+          flex: 1 1 40%;
+        }
+        #revistas .metrica {
+          display: flex;
+          justify-content: space-between;
+          gap: 1rem;
+          padding: 0.4rem 0;
+          border-bottom: 1px solid var(--muted-border-color);
+        }
+        .metrica strong {
+          white-space: nowrap;
+          font-variant-numeric: tabular-nums;
+        }
+      </style>
+      <div id="revistas">
+        <div class="linha">
+          <label
+            >Ano<input
+              id="ano"
+              type="number"
+              min="2000"
+              max="2099"
+              value="2027"
+          /></label>
+          <label
+            >Trimestre<select id="tri">
+              <option value="1">1º · Jan–Mar</option>
+              <option value="2">2º · Abr–Jun</option>
+              <option value="3">3º · Jul–Set</option>
+              <option value="4">4º · Out–Dez</option>
+            </select></label
+          >
+        </div>
+        <div class="linha" id="abas"></div>
+        <div id="aviso" role="status"></div>
+        <div id="filtros"></div>
+        <section id="lista"></section>
+        <dialog id="janela">
+          <article>
+            <form id="formulario">
+              <h2 id="titulo"></h2>
+              <div id="campos"></div>
+              <div class="linha">
+                <button type="button" class="secondary outline" id="fechar">
+                  Cancelar</button
+                ><button>Confirmar</button>
+              </div>
+            </form>
+          </article>
+        </dialog>
+      </div>
+    </main>
+    <script src="common.js?v=2.1"></script>
+    <script src="revistas.js?v=csv2"></script>
+    <script src="importacao.js"></script>
+  </body>
+</html>

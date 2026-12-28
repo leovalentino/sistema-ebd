@@ -141,7 +141,7 @@ async function entrarComGoogle() {
 function atualizarCabecalhoUsuario() {
     if (!usuarioAtual || document.getElementById('app-user-area')) return;
     if (usuarioAtual.role !== 'admin') {
-        document.querySelectorAll('a[href="dashboard.html"],a[href="cadastro.html"],a[href="financeiro.html"],a[href="frequencia.html"],a[href="relatorio_medias.html"]')
+        document.querySelectorAll('a[href="dashboard.html"],a[href="cadastro.html"],a[href="financeiro.html"],a[href="revistas.html"],a[href="frequencia.html"],a[href="relatorio_medias.html"]')
             .forEach(link => link.closest('li')?.remove() || link.remove());
     }
     const nav = document.querySelector('.app-nav-links');

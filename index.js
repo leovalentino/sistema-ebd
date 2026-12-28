@@ -43,6 +43,8 @@ app.use(express.json());  // Permite receber dados em JSON
 // Diz para o servidor entregar os arquivos da pasta 'public' (index.html, etc)
 app.use(express.static('public')); 
 
+require('./revistas/rotas')(app, db, adminOnly);
+
 // Rota 1: Teste
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.get('/api/firebase-config', (req, res) => res.json({
@@ -163,7 +165,7 @@ app.get('/financeiro/resumo', ...adminOnly, async (req, res) => {
     const listaLancamentos = [];
     snapshotLancamentos.forEach(doc => {
       const data = doc.data();
-      const valor = data.valor || 0;
+      const valor = (data.valor_centavos ?? Math.round((data.valor || 0) * 100)) / 100;
       const tipo = data.tipo; // 'entrada' ou 'saida'
       const dataJS = data.data.toDate();
       
@@ -191,6 +193,27 @@ app.get('/financeiro/resumo', ...adminOnly, async (req, res) => {
 
       listaLancamentos.push({ id: doc.id, ...data, data_formatada: dataJS.toLocaleDateString('pt-BR') });
     });
+
+    // Recebimentos, estornos e reembolsos de revistas apontam para o exemplar (vinculo).
+    // Só leitura: anexa nome e turma de quem pagou para exibição no relatório.
+    try {
+      const comPagador = listaLancamentos.filter(l =>
+        l.origem === 'revistas' &&
+        ['Recebimento', 'Estorno', 'Reembolso'].includes(l.categoria) &&
+        typeof l.vinculo === 'string' && l.vinculo && !l.vinculo.includes('/'));
+      const ids = [...new Set(comPagador.map(l => l.vinculo))];
+      const pagadores = {};
+      for (let i = 0; i < ids.length; i += 100) {
+        const refs = ids.slice(i, i + 100).map(id => db.collection('revistas_distribuicoes').doc(id));
+        const docs = await db.getAll(...refs);
+        docs.forEach(d => {
+          if (d.exists) pagadores[d.id] = { nome: d.get('nome') || null, turma: d.get('turma_nome') || null };
+        });
+      }
+      comPagador.forEach(l => { if (pagadores[l.vinculo]) l.pagador = pagadores[l.vinculo]; });
+    } catch (erroPagador) {
+      console.error('Falha ao identificar pagadores de revistas:', erroPagador);
+    }
 
     res.json({
       total_acumulado: totalGeral,
@@ -234,7 +257,16 @@ app.post('/financeiro/lancamentos', ...adminOnly, async (req, res) => {
 app.delete('/financeiro/lancamentos/:id', ...adminOnly, async (req, res) => {
   try {
     const { id } = req.params;
-    await db.collection('lancamentos_financeiros').doc(id).delete();
+    const ref = db.collection('lancamentos_financeiros').doc(id);
+    const atual = await ref.get();
+    if (!atual.exists) return res.status(404).json({ erro: 'Lançamento não encontrado' });
+    if (atual.get('origem') === 'revistas') {
+      return res.status(409).json({ erro: 'Corrija pelo módulo de revistas' });
+    }
+    if (atual.get('estorno')) {
+      return res.status(409).json({ erro: 'Lançamento anulado não pode ser alterado' });
+    }
+    await ref.delete({ lastUpdateTime: atual.updateTime });
     res.json({ sucesso: true });
   } catch (erro) {
     res.status(500).json({ erro: erro.message });
@@ -248,7 +280,16 @@ app.patch('/financeiro/lancamentos/:id', ...adminOnly, async (req, res) => {
     if (valor === undefined || isNaN(parseFloat(valor))) {
       return res.status(400).json({ erro: 'Valor inválido' });
     }
-    await db.collection('lancamentos_financeiros').doc(id).update({ valor: parseFloat(valor) });
+    const ref = db.collection('lancamentos_financeiros').doc(id);
+    const atual = await ref.get();
+    if (!atual.exists) return res.status(404).json({ erro: 'Lançamento não encontrado' });
+    if (atual.get('origem') === 'revistas') {
+      return res.status(409).json({ erro: 'Corrija pelo módulo de revistas' });
+    }
+    if (atual.get('estorno')) {
+      return res.status(409).json({ erro: 'Lançamento anulado não pode ser alterado' });
+    }
+    await ref.update({ valor: parseFloat(valor) }, { lastUpdateTime: atual.updateTime });
     res.json({ sucesso: true });
   } catch (erro) {
     res.status(500).json({ erro: erro.message });
